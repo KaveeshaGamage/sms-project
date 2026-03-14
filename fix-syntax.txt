@@ -1,0 +1,27 @@
+// Sync a specific student to history service - FIXED
+router.post('/:id/sync-to-history', async (req, res) => {
+  try {
+    console.log(🔄 Syncing student  to history service...);
+    
+    // Get token from request
+    const token = req.headers.authorization?.split(' ')[1];
+    
+    if (!token) {
+      console.log('⚠️ No token provided for sync-to-history');
+    }
+    
+    const result = await Student.syncStudentToHistory(req.params.id, token);
+    
+    res.json({
+      success: true,
+      message: Synced  courses for student ,
+      data: result
+    });
+  } catch (error) {
+    console.error('Error syncing student to history:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to sync student to history: ' + error.message
+    });
+  }
+});

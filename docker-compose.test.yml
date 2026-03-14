@@ -1,0 +1,214 @@
+version: '3.8'
+
+services:
+  # Test Databases with different ports
+  mysql-auth-test:
+    image: mysql:8.0
+    container_name: test-mysql-auth
+    environment:
+      MYSQL_ROOT_PASSWORD: Kaveesha@11
+      MYSQL_DATABASE: auth_test_db
+      MYSQL_USER: test_user
+      MYSQL_PASSWORD: test_password
+    ports:
+      - "3311:3306"
+    tmpfs: /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 5s
+      retries: 10
+    networks:
+      - test-network
+
+  mysql-history-test:
+    image: mysql:8.0
+    container_name: test-mysql-history
+    environment:
+      MYSQL_ROOT_PASSWORD: Kaveesha@11
+      MYSQL_DATABASE: history_test_db
+      MYSQL_USER: test_user
+      MYSQL_PASSWORD: test_password
+    ports:
+      - "3312:3306"
+    tmpfs: /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 5s
+      retries: 10
+    networks:
+      - test-network
+
+  mysql-course-test:
+    image: mysql:8.0
+    container_name: test-mysql-course
+    environment:
+      MYSQL_ROOT_PASSWORD: Kaveesha@11
+      MYSQL_DATABASE: course_test_db
+      MYSQL_USER: test_user
+      MYSQL_PASSWORD: test_password
+    ports:
+      - "3313:3306"
+    tmpfs: /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 5s
+      retries: 10
+    networks:
+      - test-network
+
+  mysql-student-test:
+    image: mysql:8.0
+    container_name: test-mysql-student
+    environment:
+      MYSQL_ROOT_PASSWORD: Kaveesha@11
+      MYSQL_DATABASE: student_test_db
+      MYSQL_USER: test_user
+      MYSQL_PASSWORD: test_password
+    ports:
+      - "3410:3306"
+    tmpfs: /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 5s
+      retries: 10
+    networks:
+      - test-network
+
+  # Test Services
+  auth-service-test:
+    build:
+      context: ./backend/services/auth-service
+      dockerfile: Dockerfile.test
+    container_name: test-auth-service
+    environment:
+      NODE_ENV: test
+      DB_HOST: mysql-auth-test
+      DB_PORT: 3306
+      DB_USER: test_user
+      DB_PASSWORD: test_password
+      DB_NAME: auth_test_db
+      JWT_SECRET: test-jwt-secret-key-12345
+      HISTORY_SERVICE_URL: http://history-service-test:5004/api/history
+      PORT: 5001
+    ports:
+      - "5011:5001"
+    depends_on:
+      mysql-auth-test:
+        condition: service_healthy
+    volumes:
+      - ./backend/services/auth-service:/usr/src/app
+      - /usr/src/app/node_modules
+    command: >
+      sh -c "node scripts/setup-test-db.js && echo '✅ Setup complete, starting auth server...' && npm start"
+    networks:
+      - test-network
+
+  history-service-test:
+    build:
+      context: ./backend/services/history-service
+      dockerfile: Dockerfile.test
+    container_name: test-history-service
+    environment:
+      NODE_ENV: test
+      DB_HOST: mysql-history-test
+      DB_PORT: 3306
+      DB_USER: test_user
+      DB_PASSWORD: test_password
+      DB_NAME: history_test_db
+      JWT_SECRET: test-jwt-secret-key-12345
+      PORT: 5004
+    ports:
+      - "5012:5004"
+    depends_on:
+      mysql-history-test:
+        condition: service_healthy
+    volumes:
+      - ./backend/services/history-service:/usr/src/app
+      - /usr/src/app/node_modules
+    command: >
+      sh -c "node scripts/setup-test-db.js && echo '✅ Setup complete, starting history server...' && npm start"
+    networks:
+      - test-network
+
+  course-service-test:
+    build:
+      context: ./backend/services/course-service
+      dockerfile: Dockerfile.test
+    container_name: test-course-service
+    environment:
+      NODE_ENV: test
+      DB_HOST: mysql-course-test
+      DB_PORT: 3306
+      DB_USER: test_user
+      DB_PASSWORD: test_password
+      DB_NAME: course_test_db
+      JWT_SECRET: test-jwt-secret-key-12345
+      PORT: 5003
+      # Student database connection
+      STUDENT_DB_HOST: mysql-student-test
+      STUDENT_DB_PORT: 3306
+      STUDENT_DB_USER: test_user
+      STUDENT_DB_PASSWORD: test_password
+      STUDENT_DB_NAME: student_test_db
+    ports:
+      - "5013:5003"
+    depends_on:
+      mysql-course-test:
+        condition: service_healthy
+      mysql-student-test:
+        condition: service_healthy
+    volumes:
+      - ./backend/services/course-service:/usr/src/app
+      - /usr/src/app/node_modules
+    command: >
+      sh -c "node scripts/setup-test-db.js && echo '✅ Setup complete, starting course server...' && npm start"
+    networks:
+      test-network:
+        aliases:
+          - mysql-student  # Alias to fix hardcoded hostname
+
+  student-service-test:
+    build:
+      context: ./backend/services/student-service
+      dockerfile: Dockerfile.test
+    container_name: test-student-service
+    environment:
+      NODE_ENV: test
+      DB_HOST: mysql-student-test
+      DB_PORT: 3306
+      DB_USER: test_user
+      DB_PASSWORD: test_password
+      DB_NAME: student_test_db
+      # Course DB connection
+      COURSE_DB_HOST: mysql-course-test
+      COURSE_DB_PORT: 3306
+      COURSE_DB_USER: test_user
+      COURSE_DB_PASSWORD: test_password
+      COURSE_DB_NAME: course_test_db
+      COURSE_SERVICE_HOST: mysql-course-test
+      COURSE_SERVICE_PORT: 3306
+      COURSE_SERVICE_USER: test_user
+      COURSE_SERVICE_PASSWORD: test_password
+      COURSE_SERVICE_DATABASE: course_test_db
+      JWT_SECRET: test-jwt-secret-key-12345
+      PORT: 5002
+    ports:
+      - "5014:5002"
+    depends_on:
+      mysql-student-test:
+        condition: service_healthy
+      mysql-course-test:
+        condition: service_healthy
+    volumes:
+      - ./backend/services/student-service:/usr/src/app
+      - /usr/src/app/node_modules
+    command: >
+      sh -c "node scripts/setup-test-db.js && echo '✅ Setup complete, starting student server...' && npm start"
+    networks:
+      test-network:
+        aliases:
+          - mysql-course  # Alias to fix hardcoded hostname
+
+networks:
+  test-network:
+    driver: bridge

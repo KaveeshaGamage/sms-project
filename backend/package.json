@@ -1,0 +1,36 @@
+{
+  "name": "student-management-microservices",
+  "version": "1.0.0",
+  "description": "Microservice Backend for Student Management System",
+  "scripts": {
+    "install-all": "npm install && cd api-gateway && npm install && cd ../services/auth-service && npm install && cd ../student-service && npm install && cd ../course-service && npm install && cd ../history-service && npm install",
+    "start": "concurrently \"npm run start-gateway\" \"npm run start-auth\" \"npm run start-student\" \"npm run start-course\" \"npm run start-history\"",
+    "start-gateway": "cd api-gateway && npm start",
+    "start-auth": "cd services/auth-service && npm start",
+    "start-student": "cd services/student-service && npm start",
+    "start-course": "cd services/course-service && npm start",
+    "start-history": "cd services/history-service && npm start",
+    "dev": "concurrently \"npm run dev-gateway\" \"npm run dev-auth\" \"npm run dev-student\" \"npm run dev-course\" \"npm run dev-history\"",
+    "dev-gateway": "cd api-gateway && npm run dev",
+    "dev-auth": "cd services/auth-service && npm run dev",
+    "dev-student": "cd services/student-service && npm run dev",
+    "dev-course": "cd services/course-service && npm run dev",
+    "dev-history": "cd services/history-service && npm run dev"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "dependencies": {
+    "axios": "^1.13.6",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "date-fns": "^4.1.0",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.2.1",
+    "http-proxy-middleware": "^3.0.5",
+    "jsonwebtoken": "^9.0.3",
+    "mysql2": "^3.18.0",
+    "nodemon": "^3.1.14"
+  }
+}

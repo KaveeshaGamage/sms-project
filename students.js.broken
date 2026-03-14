@@ -1,0 +1,769 @@
+// backend/services/student-service/routes/students.js
+const express = require('express');
+const router = express.Router();
+const Student = require('../models/Student');
+const StudentCourse = require('../models/StudentCourse');
+const HistoryClient = require('../utils/historyClient');
+const mysql = require('mysql2');
+const axios = require('axios');
+
+// Import audit logger
+const auditLogger = require('../utils/auditLogger');
+
+// Database connection pool
+const pool = mysql.createPool({
+  host: process.env.DB_HOST || 'mysql-student',
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || 'Kaveesha@11',
+  database: process.env.DB_NAME || 'student_db',
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0
+}).promise();
+
+// Direct connection to course_db
+const coursePool = mysql.createPool({
+  host: 'mysql-course',
+  user: 'root',
+  password: 'Kaveesha@11',
+  database: 'course_db',
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0
+}).promise();
+
+// Gateway URL for service communication
+const GATEWAY_URL = process.env.GATEWAY_URL || 'http://api-gateway:5000';
+
+// Test the connection
+(async () => {
+  try {
+    const [result] = await coursePool.query('SELECT 1');
+    console.log('✅ Student-service connected to course_db');
+    const [dbResult] = await coursePool.query('SELECT DATABASE() as db');
+    console.log('📚 Connected to database:', dbResult[0].db);
+  } catch (err) {
+    console.error('❌ Student-service failed to connect to course_db:', err.message);
+  }
+})();
+
+// ==================== PUBLIC ROUTES ====================
+
+// Get all students with filters
+router.get('/', async (req, res) => {
+  try {
+    const filters = {
+      department: req.query.department,
+      status: req.query.status,
+      search: req.query.search
+    };
+
+    const students = await Student.findAll(filters);
+    
+    res.json({
+      success: true,
+      data: { students },
+      students: students
+    });
+  } catch (error) {
+    console.error('Error fetching students:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch students'
+    });
+  }
+});
+
+// Get available courses from course_db
+router.get('/courses/available', async (req, res) => {
+  try {
+    console.log('🔍 Student-service fetching courses from course_db...');
+    
+    const [courses] = await coursePool.execute(
+      `SELECT 
+        id,
+        course_id,
+        name,
+        description,
+        department,
+        category,
+        lecturer,
+        credits,
+        course_days,
+        course_time,
+        venue
+      FROM courses 
+      WHERE status = 'active'
+      ORDER BY department, course_id`
+    );
+    
+    console.log(`📚 Found ${courses.length} courses in course_db`);
+    
+    const formattedCourses = courses.map(course => ({
+      id: course.id,
+      courseId: course.course_id,
+      name: course.name,
+      credits: course.credits,
+      department: course.department,
+      category: course.category,
+      lecturer: course.lecturer,
+      description: course.description,
+      courseDays: course.course_days,
+      courseTime: course.course_time,
+      venue: course.venue
+    }));
+    
+    res.json({
+      success: true,
+      courses: formattedCourses
+    });
+  } catch (error) {
+    console.error('❌ Error fetching available courses:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch available courses: ' + error.message,
+      courses: []
+    });
+  }
+});
+
+// Get student statistics
+router.get('/statistics', async (req, res) => {
+  try {
+    const statistics = await Student.getStatistics();
+    
+    res.json({
+      success: true,
+      data: statistics
+    });
+  } catch (error) {
+    console.error('Error fetching statistics:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch statistics'
+    });
+  }
+});
+
+// Search students
+router.get('/search', async (req, res) => {
+  try {
+    const { q } = req.query;
+    if (!q) {
+      return res.json({ success: true, students: [] });
+    }
+
+    const students = await Student.findAll({ search: q });
+    
+    res.json({
+      success: true,
+      students
+    });
+  } catch (error) {
+    console.error('Error searching students:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to search students'
+    });
+  }
+});
+
+// ==================== HISTORY SYNC ROUTES ====================
+
+// Sync all students to history service
+router.post('/sync-to-history', async (req, res) => {
+  try {
+    console.log('🔄 Syncing all students to history service...');
+    const result = await Student.syncAllToHistory();
+    
+    res.json({
+      success: true,
+      message: `Synced ${result.synced} enrollments across ${result.students} students`,
+      data: result
+    });
+  } catch (error) {
+    console.error('Error syncing to history:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to sync to history: ' + error.message
+    });
+  }
+});
+
+// Sync a specific student to history service
+router.post('/:id/sync-to-history', async (req, res) => {
+  try {
+    console.log(`🔄 Syncing student ${req.params.id} to history service...`);
+    const result = const token = req.headers.authorization?.split(' ')[1];
+    const result = await Student.syncStudentToHistory(req.params.id, token);
+    
+    res.json({
+      success: true,
+      message: `Synced ${result.synced} courses for student ${result.student}`,
+      data: result
+    });
+  } catch (error) {
+    console.error('Error syncing student to history:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to sync student to history: ' + error.message
+    });
+  }
+});
+
+// ==================== STUDENT DETAIL ROUTES ====================
+
+// Get single student with courses - FIXED VERSION
+router.get('/:id', async (req, res) => {
+  try {
+    const student = await Student.findById(req.params.id);
+    
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: 'Student not found'
+      });
+    }
+
+    // Get student's courses with explicit column selection
+    const [courses] = await pool.execute(`
+      SELECT 
+        sc.id,
+        sc.student_id,
+        sc.course_id,
+        sc.course_code,
+        sc.course_name,
+        sc.credits,
+        sc.semester,
+        sc.enrollment_year,
+        sc.enrollment_date,
+        sc.status,
+        sc.grade,
+        sc.score,
+        sc.created_at,
+        sc.updated_at
+      FROM student_courses sc
+      WHERE sc.student_id = ?
+    `, [parseInt(req.params.id)]);
+
+    console.log(`📚 Found ${courses.length} courses for student ${req.params.id}`);
+    console.log('📊 Raw courses data:', courses.map(c => ({
+      id: c.id,
+      course_id: c.course_id,
+      type: typeof c.course_id,
+      course_code: c.course_code,
+      status: c.status
+    })));
+
+    // Transform to camelCase for frontend
+    const formattedCourses = courses.map(course => ({
+      id: course.id,
+      student_id: course.student_id,
+      course_id: course.course_id,
+      course_code: course.course_code,
+      course_name: course.course_name,
+      credits: course.credits,
+      semester: course.semester,
+      enrollment_year: course.enrollment_year,
+      enrollment_date: course.enrollment_date,
+      status: course.status,
+      grade: course.grade,
+      score: course.score ? parseFloat(course.score) : null
+    }));
+
+    res.json({
+      success: true,
+      student: {
+        ...student,
+        courses: formattedCourses
+      },
+      data: { student: { ...student, courses: formattedCourses } }
+    });
+  } catch (error) {
+    console.error('❌ Error fetching student:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch student'
+    });
+  }
+});
+
+// Get student course history
+router.get('/:id/history', async (req, res) => {
+  try {
+    const student = await Student.findById(req.params.id);
+    
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: 'Student not found'
+      });
+    }
+
+    const filters = {
+      status: req.query.status,
+      year: req.query.year,
+      semester: req.query.semester,
+      search: req.query.search
+    };
+
+    const history = await StudentCourse.getCourseHistory(req.params.id, filters);
+    const statistics = await StudentCourse.getStudentStatistics(req.params.id);
+    const availableYears = await StudentCourse.getAvailableYears(req.params.id);
+
+    res.json({
+      success: true,
+      data: {
+        student,
+        history,
+        statistics,
+        filters: {
+          available_years: availableYears,
+          statuses: ['all', 'enrolled', 'completed', 'dropped'],
+          semesters: ['all', 1, 2, 3, 4, 5, 6, 7, 8]
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching course history:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch course history'
+    });
+  }
+});
+
+// ==================== STUDENT MANAGEMENT ROUTES ====================
+
+// Create new student
+router.post('/', async (req, res) => {
+  try {
+    const token = req.headers.authorization?.split(' ')[1];
+    console.log('🔑 Token present for history service (create):', !!token);
+    
+    const studentId = await Student.create(req.body);
+    
+    const studentName = `${req.body.firstName || ''} ${req.body.lastName || ''}`.trim();
+    const studentData = {
+      studentName: studentName,
+      studentEmail: req.body.email || '',
+      token: token
+    };
+
+    console.log('📝 Creating student with data for history:', {
+      studentName: studentData.studentName,
+      studentEmail: studentData.studentEmail,
+      token: token ? 'Present' : 'Missing'
+    });
+    
+    if (req.body.courses && req.body.courses.length > 0) {
+      await StudentCourse.addMultipleCourses(studentId, req.body.courses, studentData);
+    }
+
+    await auditLogger.logCreate(req, 'student', studentId, {
+      name: studentData.studentName,
+      email: studentData.studentEmail,
+      department: req.body.department,
+      batch: req.body.batch
+    });
+
+    res.json({
+      success: true,
+      message: 'Student created successfully',
+      data: { id: studentId }
+    });
+  } catch (error) {
+    console.error('Error creating student:', error);
+    await auditLogger.logError(req, error, { action: 'create-student' });
+    
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({
+        success: false,
+        message: 'Student ID or Email already exists'
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to create student'
+    });
+  }
+});
+
+// Update student
+router.put('/:id', async (req, res) => {
+  try {
+    console.log('📝 Updating student:', req.params.id);
+    
+    const token = req.headers.authorization?.split(' ')[1];
+    console.log('🔑 Token present for history service (update):', !!token);
+    
+    const currentStudent = await Student.findById(req.params.id);
+    
+    const updated = await Student.update(req.params.id, req.body);
+    
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        message: 'Student not found'
+      });
+    }
+
+    const studentName = `${req.body.firstName || ''} ${req.body.lastName || ''}`.trim();
+    const studentData = {
+      studentName: studentName,
+      studentEmail: req.body.email || '',
+      token: token
+    };
+
+    console.log('📤 Student data for history service:', {
+      studentName: studentData.studentName,
+      studentEmail: studentData.studentEmail,
+      token: token ? 'Present' : 'Missing'
+    });
+
+    const changes = {};
+    if (currentStudent) {
+      if (currentStudent.first_name !== req.body.firstName || currentStudent.last_name !== req.body.lastName) {
+        changes.name = {
+          from: `${currentStudent.first_name} ${currentStudent.last_name}`.trim(),
+          to: studentName
+        };
+      }
+      if (currentStudent.email !== req.body.email) {
+        changes.email = { from: currentStudent.email, to: req.body.email };
+      }
+      if (currentStudent.department !== req.body.department) {
+        changes.department = { from: currentStudent.department, to: req.body.department };
+      }
+    }
+
+    await auditLogger.logUpdate(req, 'student', req.params.id, changes);
+
+    if (req.body.courses) {
+      await StudentCourse.updateStudentCourses(req.params.id, req.body.courses, studentData);
+    }
+
+    res.json({
+      success: true,
+      message: 'Student updated successfully'
+    });
+  } catch (error) {
+    console.error('Error updating student:', error);
+    await auditLogger.logError(req, error, { 
+      action: 'update-student', 
+      studentId: req.params.id 
+    });
+    
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({
+        success: false,
+        message: 'Student ID or Email already exists'
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to update student'
+    });
+  }
+});
+
+// Delete student
+router.delete('/:id', async (req, res) => {
+  try {
+    const student = await Student.findById(req.params.id);
+    
+    const deleted = await Student.delete(req.params.id);
+    
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: 'Student not found'
+      });
+    }
+
+    const studentName = student ? `${student.first_name || ''} ${student.last_name || ''}`.trim() : 'Unknown';
+    await auditLogger.logDelete(req, 'student', req.params.id, {
+      name: studentName,
+      email: student?.email,
+      department: student?.department
+    });
+
+    res.json({
+      success: true,
+      message: 'Student deleted successfully'
+    });
+  } catch (error) {
+    console.error('Error deleting student:', error);
+    await auditLogger.logError(req, error, { 
+      action: 'delete-student', 
+      studentId: req.params.id 
+    });
+    res.status(500).json({
+      success: false,
+      message: 'Failed to delete student'
+    });
+  }
+});
+
+// Add course enrollment for student
+router.post('/:id/courses', async (req, res) => {
+  try {
+    const studentId = req.params.id;
+    const { courseId, semester, enrollmentYear } = req.body;
+
+    const token = req.headers.authorization?.split(' ')[1];
+
+    const student = await Student.findById(studentId);
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: 'Student not found'
+      });
+    }
+
+    const [course] = await coursePool.execute(
+      'SELECT * FROM courses WHERE id = ?',
+      [parseInt(courseId)]
+    );
+
+    if (!course[0]) {
+      return res.status(404).json({
+        success: false,
+        message: 'Course not found'
+      });
+    }
+
+    await StudentCourse.addCourse({
+      studentId: parseInt(studentId),
+      courseId: course[0].id,
+      courseCode: course[0].course_id,
+      courseName: course[0].name,
+      credits: course[0].credits,
+      semester: parseInt(semester),
+      enrollmentYear: enrollmentYear || new Date().getFullYear(),
+      enrollmentDate: new Date().toISOString().split('T')[0],
+      studentName: `${student.first_name} ${student.last_name}`.trim(),
+      studentEmail: student.email,
+      token: token
+    });
+
+    const studentName = `${student.first_name} ${student.last_name}`.trim();
+    await auditLogger.logCreate(req, 'enrollment', null, {
+      studentId,
+      studentName,
+      courseId: course[0].id,
+      courseCode: course[0].course_id,
+      courseName: course[0].name,
+      semester,
+      enrollmentYear
+    });
+
+    res.json({
+      success: true,
+      message: 'Course enrolled successfully'
+    });
+  } catch (error) {
+    console.error('Error enrolling course:', error);
+    await auditLogger.logError(req, error, { 
+      action: 'enroll-course', 
+      studentId: req.params.id 
+    });
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to enroll course'
+    });
+  }
+});
+
+// Update course status (complete/drop) - FINAL FIXED VERSION with comprehensive debugging
+router.put('/:studentId/courses/:courseId', async (req, res) => {
+  try {
+    const { studentId, courseId } = req.params;
+    const { status, grade, score } = req.body;
+
+    console.log('=================================');
+    console.log('📝 PUT /:studentId/courses/:courseId');
+    console.log('📌 Raw Params:', { studentId, courseId });
+    console.log('📌 Types:', { 
+      studentIdType: typeof studentId, 
+      courseIdType: typeof courseId 
+    });
+    console.log('📦 Body:', { status, grade, score });
+    console.log('=================================');
+
+    const token = req.headers.authorization?.split(' ')[1];
+
+    // Convert to integers explicitly
+    const studentIdInt = parseInt(studentId, 10);
+    const courseIdInt = parseInt(courseId, 10);
+
+    console.log('🔍 Converted to integers:', { 
+      studentIdInt, 
+      courseIdInt,
+      studentIdIntType: typeof studentIdInt,
+      courseIdIntType: typeof courseIdInt 
+    });
+
+    // First, let's check ALL enrollments for this student to see what's in the database
+    const [allEnrollments] = await pool.execute(
+      'SELECT id, student_id, course_id, course_code, course_name, status FROM student_courses WHERE student_id = ?',
+      [studentIdInt]
+    );
+
+    console.log('📋 All enrollments for student', studentId, ':', allEnrollments.map(e => ({
+      id: e.id,
+      student_id: e.student_id,
+      course_id: e.course_id,
+      type: typeof e.course_id,
+      course_code: e.course_code,
+      status: e.status
+    })));
+
+    // Now try to find the specific enrollment
+    // Approach 1: Direct match with integers
+    const [enrollment1] = await pool.execute(
+      'SELECT * FROM student_courses WHERE student_id = ? AND course_id = ?',
+      [studentIdInt, courseIdInt]
+    );
+
+    console.log('📊 Approach 1 (direct match) result count:', enrollment1.length);
+
+    // Approach 2: Try with string comparison (in case course_id is stored as string)
+    const [enrollment2] = await pool.execute(
+      'SELECT * FROM student_courses WHERE student_id = ? AND CAST(course_id AS CHAR) = ?',
+      [studentIdInt, String(courseIdInt)]
+    );
+
+    console.log('📊 Approach 2 (string comparison) result count:', enrollment2.length);
+
+    // Approach 3: Try with the original string values (just in case)
+    const [enrollment3] = await pool.execute(
+      'SELECT * FROM student_courses WHERE student_id = ? AND course_id = ?',
+      [String(studentId), String(courseId)]
+    );
+
+    console.log('📊 Approach 3 (string params) result count:', enrollment3.length);
+
+    // Use whichever approach found the enrollment
+    let enrollment = enrollment1;
+    if (enrollment1.length === 0 && enrollment2.length > 0) {
+      enrollment = enrollment2;
+      console.log('✅ Found enrollment using approach 2 (string comparison)');
+    } else if (enrollment1.length === 0 && enrollment3.length > 0) {
+      enrollment = enrollment3;
+      console.log('✅ Found enrollment using approach 3 (string params)');
+    }
+
+    if (enrollment.length === 0) {
+      console.log('❌ No enrollment found with any approach');
+      
+      // Check if this course_id exists in any enrollment for any student
+      const [courseEnrollments] = await pool.execute(
+        'SELECT student_id, id, course_code, course_name FROM student_courses WHERE course_id = ?',
+        [courseIdInt]
+      );
+      
+      console.log('📋 Any enrollments with course_id', courseId, ':', courseEnrollments);
+
+      return res.status(404).json({
+        success: false,
+        message: 'Enrollment not found',
+        debug: {
+          searched: { 
+            studentId: studentIdInt, 
+            courseId: courseIdInt,
+            studentIdAsString: String(studentIdInt),
+            courseIdAsString: String(courseIdInt)
+          },
+          allEnrollmentsForStudent: allEnrollments
+        }
+      });
+    }
+
+    console.log('✅ Found enrollment:', enrollment[0]);
+
+    // Update the course status with grade and score
+    console.log('📝 Updating enrollment with:', {
+      status,
+      grade,
+      score,
+      studentId: studentIdInt,
+      courseId: courseIdInt
+    });
+
+    const [updateResult] = await pool.execute(
+      `UPDATE student_courses 
+       SET status = ?, grade = ?, score = ?, updated_at = NOW()
+       WHERE student_id = ? AND course_id = ?`,
+      [status, grade, score, studentIdInt, courseIdInt]
+    );
+
+    console.log('📊 Update result:', updateResult);
+    console.log('✅ Affected rows:', updateResult.affectedRows);
+
+    if (updateResult.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Failed to update enrollment'
+      });
+    }
+
+    // Get the updated record to confirm
+    const [updatedEnrollment] = await pool.execute(
+      'SELECT * FROM student_courses WHERE student_id = ? AND course_id = ?',
+      [studentIdInt, courseIdInt]
+    );
+    
+    console.log('✅ Updated enrollment:', updatedEnrollment[0]);
+
+    // Also update the history service
+    try {
+      const historyUrl = `${GATEWAY_URL}/api/history/enrollment/${studentId}/${courseId}`;
+      await axios.put(historyUrl, {
+        status,
+        grade,
+        score
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      console.log('✅ History service updated successfully');
+    } catch (historyError) {
+      console.error('⚠️ Failed to update history service:', historyError.message);
+      // Don't fail the main request if history update fails
+    }
+
+    await auditLogger.logUpdate(req, 'enrollment', enrollment[0].id, {
+      studentId,
+      courseId,
+      status,
+      grade,
+      score
+    });
+
+    res.json({
+      success: true,
+      message: `Course status updated to ${status}`,
+      data: { 
+        grade, 
+        score,
+        updatedRecord: updatedEnrollment[0]
+      }
+    });
+  } catch (error) {
+    console.error('❌ Error updating course status:', error);
+    console.error('Stack trace:', error.stack);
+    await auditLogger.logError(req, error, { 
+      action: 'update-course-status',
+      studentId: req.params.studentId,
+      courseId: req.params.courseId
+    });
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to update course status'
+    });
+  }
+});
+
+module.exports = router;

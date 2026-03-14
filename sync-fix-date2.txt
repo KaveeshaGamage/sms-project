@@ -1,0 +1,85 @@
+  static async syncStudentToHistory(studentId, token = null) {
+    try {
+      console.log(🔄 Syncing student  to history...);
+      console.log(🔑 Token provided: );
+      
+      const student = await this.findById(studentId);
+      if (!student) {
+        throw new Error('Student not found');
+      }
+
+      const courses = await this.findCourses(studentId);
+      console.log(📚 Found  courses for student);
+
+      // Format courses for history with proper date format
+      const formattedCourses = courses.map(course => {
+        // Format date to YYYY-MM-DD
+        let enrollmentDate = course.enrollment_date;
+        if (enrollmentDate) {
+          // If it's a Date object or ISO string, extract just the date part
+          if (enrollmentDate instanceof Date) {
+            enrollmentDate = enrollmentDate.toISOString().split('T')[0];
+          } else if (typeof enrollmentDate === 'string') {
+            // Remove time component if present
+            enrollmentDate = enrollmentDate.split('T')[0];
+            // Ensure it's just YYYY-MM-DD
+            if (enrollmentDate.length > 10) {
+              enrollmentDate = enrollmentDate.substring(0, 10);
+            }
+          }
+        } else {
+          enrollmentDate = new Date().toISOString().split('T')[0];
+        }
+        
+        console.log(Course  date: );
+        
+        return {
+          courseDbId: course.course_id,
+          courseId: course.course_code,
+          name: course.course_name,
+          credits: course.credits,
+          semester: course.semester,
+          enrollmentYear: course.enrollment_year,
+          enrollmentDate: enrollmentDate, // Now in YYYY-MM-DD format
+          status: course.status,
+          grade: course.grade,
+          score: course.score
+        };
+      });
+
+      console.log(📤 Sending to history service with token: );
+      console.log(📤 First course date: );
+      
+      const result = await HistoryClient.addBulkEnrollments(
+        student.id,
+        student.name,
+        student.email,
+        formattedCourses,
+        token
+      );
+
+      console.log(📥 HistoryClient result:, result);
+
+      if (result) {
+        return { 
+          synced: formattedCourses.length,
+          student: student.name,
+          success: true
+        };
+      } else {
+        return { 
+          synced: 0,
+          student: student.name,
+          success: false
+        };
+      }
+    } catch (error) {
+      console.error('Error syncing student to history:', error);
+      return { 
+        synced: 0,
+        student: '',
+        success: false,
+        error: error.message
+      };
+    }
+  }

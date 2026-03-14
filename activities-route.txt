@@ -1,0 +1,23 @@
+// Add this to your auth service routes (probably in auth.js or admin.js)
+router.get('/admin/activities', async (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit) || 5;
+    
+    const [activities] = await pool.execute(
+      'SELECT * FROM activity_logs ORDER BY created_at DESC LIMIT ?',
+      [limit]
+    );
+    
+    res.json({
+      success: true,
+      activities: activities
+    });
+  } catch (error) {
+    console.error('Error fetching activities:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch activities',
+      error: error.message
+    });
+  }
+});

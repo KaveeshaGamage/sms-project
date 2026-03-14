@@ -1,0 +1,12 @@
+student_id	student_name	student_email	course_id	course_code	course_name	credits	semester	enrollment_year	enrollment_date	status	grade	score	created_at	updated_at
+1	John Doe	john.doe@kdu.lk	1	CS101	Introduction to Computer Science	3	2	2024	2026-03-05	enrolled	NULL	NULL	2026-03-05 08:20:53	2026-03-05 08:20:53
+4	Peter Parker	peter.parker@kdu.lk	1	CS101	Introduction to Computer Science	3	2	2024	2026-03-05	enrolled	NULL	NULL	2026-03-05 08:24:58	2026-03-05 08:24:58
+2	Jane Smith	jane.smith@kdu.lk	1	CS101	Introduction to Computer Science	3	3	2024	2026-03-05	enrolled	NULL	NULL	2026-03-05 08:29:16	2026-03-05 08:29:16
+2	Jane Smith	jane.smith@kdu.lk	2	CS201	Data Structures and Algorithms	4	3	2024	2026-03-05	completed	NULL	NULL	2026-03-05 08:29:24	2026-03-05 08:37:45
+2	Jane Smith	jane.smith@kdu.lk	3	MATH101	Calculus I	3	3	2024	2026-03-05	enrolled	NULL	NULL	2026-03-05 08:29:30	2026-03-05 08:29:30
+15	Clark Kent	clark.kent@kdu.lk	1	CS101	Introduction to Computer Science	3	2	2024	2026-03-05	enrolled	NULL	NULL	2026-03-05 09:41:57	2026-03-05 09:41:57
+15	Clark Kent	clark.kent@kdu.lk	3	MATH101	Calculus I	3	2	2024	2026-03-05	enrolled	NULL	NULL	2026-03-05 09:42:06	2026-03-05 09:42:06
+17	Invoke-Rest Method	invoke.rest@kdu.lk	2	CS201	Data Structures and Algorithms	4	2	2024	2026-03-05	enrolled	NULL	NULL	2026-03-05 10:04:53	2026-03-05 10:04:53
+16	Remote User	remote.user2@kdu.lk	2	CS201	Data Structures and Algorithms	4	2	2026	2026-03-19	enrolled	NULL	NULL	2026-03-05 10:08:49	2026-03-05 10:08:49
+18	Wanda Maximoff	wanda.maximoff@kdu.lk	13	CS101	Introduction to Computer Science	3	2	2026	2026-03-05	enrolled	NULL	NULL	2026-03-05 10:16:09	2026-03-05 10:16:09
+18	Wanda Maximoff	wanda.maximoff@kdu.lk	11	CS201	Data Structures and Algorithms	4	2	2026	2026-03-05	enrolled	NULL	NULL	2026-03-05 10:16:09	2026-03-05 10:16:09

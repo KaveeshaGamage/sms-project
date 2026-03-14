@@ -1,0 +1,79 @@
+// Add this to your students.js file - STATISTICS ENDPOINT
+router.get('/statistics', async (req, res) => {
+  try {
+    console.log('📊 Fetching student statistics');
+    
+    // Get total students
+    const [totalRows] = await pool.execute('SELECT COUNT(*) as total FROM students');
+    
+    // Get students by department
+    const [deptRows] = await pool.execute(
+      SELECT 
+        department,
+        COUNT(*) as count
+      FROM students
+      WHERE department IS NOT NULL
+      GROUP BY department
+    );
+    
+    // Get students by status
+    const [statusRows] = await pool.execute(
+      SELECT 
+        status,
+        COUNT(*) as count
+      FROM students
+      GROUP BY status
+    );
+    
+    // Get enrollment statistics
+    const [enrollmentRows] = await pool.execute(
+      SELECT 
+        COUNT(DISTINCT student_id) as students_with_courses,
+        COUNT(*) as total_enrollments,
+        SUM(CASE WHEN status = 'enrolled' THEN 1 ELSE 0 END) as active_enrollments,
+        SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed_courses,
+        SUM(CASE WHEN status = 'dropped' THEN 1 ELSE 0 END) as dropped_courses
+      FROM student_courses
+    );
+    
+    // Format the response to match frontend expectations
+    const byDepartment = {};
+    deptRows.forEach(dept => {
+      byDepartment[dept.department] = {
+        total: dept.count,
+        active: 0,
+        inactive: 0,
+        onLeave: 0,
+        graduated: 0
+      };
+    });
+    
+    const byStatus = {};
+    statusRows.forEach(status => {
+      byStatus[status.status] = status.count;
+    });
+    
+    res.json({
+      success: true,
+      data: {
+        total: totalRows[0].total,
+        byDepartment: byDepartment,
+        byStatus: byStatus,
+        enrollments: {
+          studentsWithCourses: enrollmentRows[0].students_with_courses || 0,
+          total: enrollmentRows[0].total_enrollments || 0,
+          active: enrollmentRows[0].active_enrollments || 0,
+          completed: enrollmentRows[0].completed_courses || 0,
+          dropped: enrollmentRows[0].dropped_courses || 0
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching statistics:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch statistics',
+      error: error.message
+    });
+  }
+});

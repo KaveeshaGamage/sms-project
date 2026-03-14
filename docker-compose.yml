@@ -1,0 +1,261 @@
+version: '3.8'
+
+# Define networks for service communication
+networks:
+  sms-network:
+    driver: bridge
+
+# Define persistent volumes for databases
+volumes:
+  mysql-auth-data:
+  mysql-student-data:
+  mysql-course-data:
+  mysql-history-data:
+
+services:
+  # ==================== DATABASES ====================
+  mysql-auth:
+    image: mysql:8.0
+    container_name: mysql-auth
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: auth_db
+      MYSQL_USER: auth_user
+      MYSQL_PASSWORD: auth_password
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-auth-data:/var/lib/mysql
+      - ./database/init-auth.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - sms-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql-student:
+    image: mysql:8.0
+    container_name: mysql-student
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: student_db
+      MYSQL_USER: student_user
+      MYSQL_PASSWORD: student_password
+    ports:
+      - "3308:3306"
+    volumes:
+      - mysql-student-data:/var/lib/mysql
+      - ./database/init-student.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - sms-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql-course:
+    image: mysql:8.0
+    container_name: mysql-course
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: course_db
+      MYSQL_USER: course_user
+      MYSQL_PASSWORD: course_password
+    ports:
+      - "3309:3306"
+    volumes:
+      - mysql-course-data:/var/lib/mysql
+      - ./database/init-course.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - sms-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql-history:
+    image: mysql:8.0
+    container_name: mysql-history
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: history_db
+      MYSQL_USER: history_user
+      MYSQL_PASSWORD: history_password
+    ports:
+      - "3310:3306"
+    volumes:
+      - mysql-history-data:/var/lib/mysql
+      - ./database/init-history.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - sms-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==================== BACKEND SERVICES ====================
+  auth-service:
+    build:
+      context: ./backend/services/auth-service
+      dockerfile: Dockerfile
+    container_name: auth-service
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=5001
+      - DB_HOST=mysql-auth
+      - DB_PORT=3306
+      - DB_USER=auth_user
+      - DB_PASSWORD=auth_password
+      - DB_NAME=auth_db
+      - JWT_SECRET=${JWT_SECRET}
+    ports:
+      - "5001:5001"
+    volumes:
+      - ./backend/shared/utils:/usr/src/app/utils
+    depends_on:
+      mysql-auth:
+        condition: service_healthy
+    networks:
+      - sms-network
+
+  student-service:
+    build:
+      context: ./backend/services/student-service
+      dockerfile: Dockerfile
+    container_name: student-service
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=5002
+      # Student DB connection
+      - DB_HOST=mysql-student
+      - DB_PORT=3306
+      - DB_USER=student_user
+      - DB_PASSWORD=student_password
+      - DB_NAME=student_db
+      # Course DB connection
+      - COURSE_DB_HOST=mysql-course
+      - COURSE_DB_PORT=3306
+      - COURSE_DB_USER=root
+      - COURSE_DB_PASSWORD=Kaveesha@11
+      - COURSE_DB_NAME=course_db
+      # Gateway URL
+      - GATEWAY_URL=http://api-gateway:5000
+    ports:
+      - "5002:5002"
+    volumes:
+      - ./backend/shared/utils:/usr/src/app/shared/utils
+    depends_on:
+      mysql-student:
+        condition: service_healthy
+      mysql-course:
+        condition: service_healthy
+    networks:
+      - sms-network
+
+  course-service:
+    build:
+      context: ./backend/services/course-service
+      dockerfile: Dockerfile
+    container_name: course-service
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=5003
+      - DB_HOST=mysql-course
+      - DB_PORT=3306
+      - DB_USER=course_user
+      - DB_PASSWORD=course_password
+      - DB_NAME=course_db
+      - COURSE_DB_HOST=mysql-student
+      - COURSE_DB_PORT=3306
+      - COURSE_DB_USER=student_user
+      - COURSE_DB_PASSWORD=student_password
+      - COURSE_DB_NAME=student_db
+      - JWT_SECRET=${JWT_SECRET}
+    ports:
+      - "5003:5003"
+    volumes:
+      - ./backend/shared/utils:/usr/src/app/utils
+    depends_on:
+      mysql-course:
+        condition: service_healthy
+    networks:
+      - sms-network
+
+  history-service:
+    build:
+      context: ./backend/services/history-service
+      dockerfile: Dockerfile
+    container_name: history-service
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=5004
+      - DB_HOST=mysql-history
+      - DB_PORT=3306
+      - DB_USER=history_user
+      - DB_PASSWORD=history_password
+      - DB_NAME=history_db
+    ports:
+      - "5004:5004"
+    volumes:
+      - ./backend/shared/utils:/usr/src/app/utils
+    depends_on:
+      mysql-history:
+        condition: service_healthy
+    networks:
+      - sms-network
+
+  # ==================== API GATEWAY ====================
+  api-gateway:
+    build:
+      context: ./backend/api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - PORT=5000
+      - JWT_SECRET=${JWT_SECRET}
+      - AUTH_SERVICE_URL=http://auth-service:5001
+      - STUDENT_SERVICE_URL=http://student-service:5002
+      - COURSE_SERVICE_URL=http://course-service:5003
+      - HISTORY_SERVICE_URL=http://history-service:5004
+    ports:
+      - "5000:5000"
+    depends_on:
+      - auth-service
+      - student-service
+      - course-service
+      - history-service
+    networks:
+      - sms-network
+
+  # ==================== FRONTEND ====================
+  # frontend:
+  #   build:
+  #     context: ./frontend
+  #     dockerfile: Dockerfile
+  #   container_name: frontend
+  #   restart: unless-stopped
+  #   ports:
+  #     - "5173:5173"
+  #   environment:
+  #     - VITE_API_URL=http://localhost:5000/api
+  #     - VITE_HOST=0.0.0.0
+  #     - VITE_PORT=5173
+  #   depends_on:
+  #     - api-gateway
+  #   networks:
+  #     - sms-network 

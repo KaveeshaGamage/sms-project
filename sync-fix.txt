@@ -1,0 +1,63 @@
+  static async syncStudentToHistory(studentId, token = null) {
+    try {
+      console.log(🔄 Syncing student  to history...);
+      
+      // Get student details
+      const student = await this.findById(studentId);
+      if (!student) {
+        throw new Error('Student not found');
+      }
+
+      // Get student's courses
+      const courses = await this.findCourses(studentId);
+
+      // Format courses for history
+      const formattedCourses = courses.map(course => ({
+        courseDbId: course.course_id,
+        courseId: course.course_code,
+        name: course.course_name,
+        credits: course.credits,
+        semester: course.semester,
+        enrollmentYear: course.enrollment_year,
+        enrollmentDate: course.enrollment_date,
+        status: course.status,
+        grade: course.grade,
+        score: course.score
+      }));
+
+      console.log(📤 Sending  courses to history service);
+
+      // Send to history service
+      const result = await HistoryClient.addBulkEnrollments(
+        student.id,
+        student.name,
+        student.email,
+        formattedCourses,
+        token
+      );
+
+      if (result) {
+        console.log('✅ Successfully synced to history service');
+        return { 
+          synced: formattedCourses.length,
+          student: student.name,
+          success: true
+        };
+      } else {
+        console.log('❌ Failed to sync to history service');
+        return { 
+          synced: 0,
+          student: student.name,
+          success: false
+        };
+      }
+    } catch (error) {
+      console.error('Error syncing student to history:', error);
+      return { 
+        synced: 0,
+        student: '',
+        success: false,
+        error: error.message
+      };
+    }
+  }
