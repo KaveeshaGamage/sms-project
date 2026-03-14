@@ -228,7 +228,7 @@ Method 1: Using Docker (Recommended)
     env
 
     # JWT Configuration
-    JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
+    JWT_SECRET=4b1e2e9b43b00961d5c0368f3423d38e880b621c76c61a2b06f10c4398be09389512c33f793fda6f074b198675565c065722ec18fabbe5fbe9d0ea89cc07fa6b
 
     # Database Passwords
     MYSQL_ROOT_PASSWORD=Kaveesha@11
