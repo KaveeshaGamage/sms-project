@@ -219,7 +219,7 @@ Method 1: Using Docker (Recommended)
     Clone the repository
     bash
 
-    git clone https://github.com/yourusername/sms-project.git
+   https://github.com/KaveeshaGamage/sms-project.git
     cd sms-project
 
     Create environment configuration
@@ -763,7 +763,7 @@ SOFTWARE.
 
     Kaveesha Gamage - Lead Developer
 
-    GitHub: @yourusername
+    GitHub: @KaveeshaGamage
 
     Email: kaveeshagamage2@gmail.com
 
